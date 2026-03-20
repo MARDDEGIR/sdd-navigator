@@ -1,0 +1,46 @@
+---
+- name: Деплой SDD Navigator в Minikube
+  hosts: localhost
+  connection: local
+  vars:
+    namespace: sdd-navigator
+    helm_release: sdd-navigator
+    helm_chart: ./helm/sdd-navigator
+
+  tasks:
+    - name: Проверяем что minikube запущен
+      shell: minikube status
+      register: minikube_status
+      failed_when: "'Running' not in minikube_status.stdout"
+
+    - name: Создаём namespace
+      shell: kubectl get namespace {{ namespace }} || kubectl create namespace {{ namespace }}
+
+    - name: Собираем Docker образ Rust API
+      shell: |
+        eval $(minikube docker-env)
+        docker build -t sdd-navigator-api:latest ./rust-api
+
+    - name: Собираем Docker образ Frontend
+      shell: |
+        eval $(minikube docker-env)
+        docker build -t sdd-navigator-frontend:latest ./frontend
+
+    - name: Деплоим через Helm
+      shell: |
+        helm upgrade --install {{ helm_release }} {{ helm_chart }} \
+          --namespace {{ namespace }} \
+          --create-namespace \
+          --wait \
+          --timeout 5m
+
+    - name: Ждём готовности подов
+      shell: kubectl wait --for=condition=ready pod -l app=sdd-api -n {{ namespace }} --timeout=120s
+
+    - name: Показываем URL приложения
+      shell: minikube service sdd-frontend -n {{ namespace }} --url
+      register: app_url
+
+    - name: Выводим URL
+      debug:
+        msg: "Приложение доступно по адресу: {{ app_url.stdout }}"

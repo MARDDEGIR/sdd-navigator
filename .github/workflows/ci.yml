@@ -1,0 +1,63 @@
+name: CI Validation
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  rust:
+    name: Rust API
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rust-api
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установка Rust
+        uses: actions-rs/toolchain@v1
+        with:
+          toolchain: stable
+          components: clippy, rustfmt
+      - name: Проверка форматирования
+        run: cargo fmt --check
+      - name: Линтер
+        run: cargo clippy -- -D warnings
+      - name: Сборка
+        run: cargo build --release
+      - name: Тесты
+        run: cargo test
+
+  helm:
+    name: Helm Charts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установка Helm
+        uses: azure/setup-helm@v3
+      - name: Lint Helm чарта
+        run: helm lint helm/sdd-navigator
+      - name: Template проверка
+        run: helm template sdd-navigator helm/sdd-navigator
+
+  ansible:
+    name: Ansible Playbooks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Установка Ansible
+        run: pip install ansible ansible-lint
+      - name: Lint плейбуков
+        run: ansible-lint ansible/deploy.yml
+
+  docker:
+    name: Docker Build
+    runs-on: ubuntu-latest
+    needs: [rust]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Сборка Rust API образа
+        run: docker build -t sdd-navigator-api:ci ./rust-api
+      - name: Сборка Frontend образа
+        run: docker build -t sdd-navigator-frontend:ci ./frontend
